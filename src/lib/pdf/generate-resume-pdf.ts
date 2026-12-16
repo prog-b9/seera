@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import puppeteer, { type Browser } from "puppeteer";
+import type { Browser } from "puppeteer-core";
 import { signExportToken } from "@/lib/auth/export-token";
 import { EXPORT_TOKEN_HEADER } from "@/lib/constants/auth";
 import {
@@ -19,8 +19,18 @@ import { PdfRenderError } from "@/lib/errors";
  * server actually listens on — `NEXT_PUBLIC_APP_URL` is inlined at build time
  * and is the public domain anyway, so it can point at the wrong place.
  */
+const isVercel = Boolean(process.env.VERCEL);
+
 function resolveRenderOrigin(): string {
-  return env.PDF_RENDER_ORIGIN ?? `http://${PDF_RENDER_LOOPBACK_HOST}:${env.PORT}`;
+  if (env.PDF_RENDER_ORIGIN) return env.PDF_RENDER_ORIGIN;
+  // On Vercel there is no long-lived server to reach over loopback: each
+  // function is its own sandbox, so Chromium loads /print from the public
+  // production URL (the export token still guards the page).
+  if (isVercel) {
+    const host = process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL;
+    if (host) return `https://${host}`;
+  }
+  return `http://${PDF_RENDER_LOOPBACK_HOST}:${env.PORT}`;
 }
 
 /**
@@ -29,6 +39,22 @@ function resolveRenderOrigin(): string {
  * Chromium's crash handler abort at launch otherwise.
  */
 async function launchBrowser(profileDir: string): Promise<Browser> {
+  if (isVercel) {
+    // Vercel functions can't apt-get a system Chromium, so use the
+    // serverless build from @sparticuz/chromium (decompressed into /tmp).
+    const [{ default: chromium }, { default: puppeteerCore }] = await Promise.all([
+      import("@sparticuz/chromium"),
+      import("puppeteer-core"),
+    ]);
+    return puppeteerCore.launch({
+      headless: true,
+      executablePath: await chromium.executablePath(),
+      args: [...chromium.args, ...PDF_CHROMIUM_ARGS],
+      userDataDir: profileDir,
+    });
+  }
+
+  const { default: puppeteer } = await import("puppeteer");
   return puppeteer.launch({
     headless: true,
     executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,

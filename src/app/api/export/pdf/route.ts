@@ -7,6 +7,9 @@ import { attachmentDisposition } from "@/lib/pdf/filename";
 import { exportPdfRequestSchema } from "@/lib/validations/resume/export-pdf";
 import { exportResumeAsPdf } from "@/server/services/pdf-export.service";
 
+/** Chromium cold start + render can exceed the default function timeout. */
+export const maxDuration = 60;
+
 function firstClientIp(forwardedFor: string | null): string | null {
   return forwardedFor?.split(",")[0]?.trim() ?? null;
 }
