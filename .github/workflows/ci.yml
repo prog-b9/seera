@@ -31,6 +31,7 @@ jobs:
       # values the Dockerfile builder stage uses. No real service is contacted.
       DATABASE_URL: postgres://user:pass@localhost:5432/db
       JWT_SECRET: ci-placeholder-secret-at-least-32-characters
+      BETTER_AUTH_SECRET: ci-placeholder-better-auth-secret-32-chars
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       SMTP_HOST: localhost
       SMTP_PORT: "1025"
