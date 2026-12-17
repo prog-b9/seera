@@ -1,5 +1,3 @@
-export const AUTH_COOKIE_NAME = "seera_session";
-
 export const OTP_LENGTH = 6;
 export const OTP_EXPIRY_MINUTES = 10;
 export const OTP_MAX_ATTEMPTS = 5;
