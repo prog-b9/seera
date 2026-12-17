@@ -10,8 +10,7 @@ import * as authService from "@/server/services/auth.service";
 export type AuthActionResult = { success: true } | { success: false; messageKey: string };
 
 export type VerifyOtpActionResult =
-  | { success: true; role: "user" | "admin" }
-  | { success: false; messageKey: string };
+  { success: true; role: "user" | "admin" } | { success: false; messageKey: string };
 
 function firstClientIp(forwardedFor: string | null): string | null {
   return forwardedFor?.split(",")[0]?.trim() ?? null;
