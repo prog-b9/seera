@@ -1,5 +1,4 @@
 export * from "./users";
-export * from "./otp-codes";
 export * from "./auth";
 export * from "./otp-requests";
 export * from "./resumes";
