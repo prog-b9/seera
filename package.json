@@ -25,6 +25,7 @@
     "@hookform/resolvers": "^5.9.1",
     "@sparticuz/chromium": "158.0.1",
     "@tanstack/react-table": "^9.2.4",
+    "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.2.6",
     "date-fns": "^4.4.0",

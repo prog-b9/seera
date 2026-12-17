@@ -24,6 +24,7 @@ COPY . .
 # flags ENV+"SECRET"/"KEY" names generically; see docs/DECISIONS.md.
 ENV DATABASE_URL="postgres://user:pass@localhost:5432/db"
 ENV JWT_SECRET="build-time-placeholder-secret-32-characters-min"
+ENV BETTER_AUTH_SECRET="build-time-placeholder-secret-32-characters-min"
 ENV NEXT_PUBLIC_APP_URL="http://localhost:3000"
 ENV SMTP_HOST="localhost"
 ENV SMTP_PORT="1025"

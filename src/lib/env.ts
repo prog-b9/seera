@@ -9,8 +9,20 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
     NEXT_PUBLIC_APP_URL: z.string().url(),
+    // Direct connection: migrations and drizzle-kit always use this one.
     DATABASE_URL: z.string().url(),
+    // Optional pooled connection (e.g. Prisma Postgres on Vercel) used at runtime when set.
+    DATABASE_URL_POOLED: z.string().url().optional(),
+    // Signs the short-lived PDF export token only (lib/auth/export-token.ts).
     JWT_SECRET: z.string().min(32, { message: "JWT_SECRET must be at least 32 characters" }),
+    // Signs Better Auth's session cookies.
+    BETTER_AUTH_SECRET: z
+      .string()
+      .min(32, { message: "BETTER_AUTH_SECRET must be at least 32 characters" }),
+    // Public origin Better Auth runs on; falls back to VERCEL_URL, then NEXT_PUBLIC_APP_URL.
+    BETTER_AUTH_URL: z.string().url().optional(),
+    // Set by Vercel on every deployment: a bare host, no scheme.
+    VERCEL_URL: z.string().optional(),
     MAIL_PROVIDER: z.enum(MAIL_PROVIDERS).default("smtp"),
     MAIL_FROM: z.string().min(1),
     SMTP_HOST: z.string().optional(),
@@ -43,7 +55,11 @@ export const env = envSchema.parse({
   NODE_ENV: process.env.NODE_ENV,
   NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   DATABASE_URL: process.env.DATABASE_URL,
+  DATABASE_URL_POOLED: process.env.DATABASE_URL_POOLED || undefined,
   JWT_SECRET: process.env.JWT_SECRET,
+  BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+  BETTER_AUTH_URL: process.env.BETTER_AUTH_URL || undefined,
+  VERCEL_URL: process.env.VERCEL_URL || undefined,
   MAIL_PROVIDER: process.env.MAIL_PROVIDER || undefined,
   MAIL_FROM: process.env.MAIL_FROM,
   SMTP_HOST: process.env.SMTP_HOST || undefined,
