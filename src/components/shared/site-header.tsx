@@ -5,7 +5,7 @@ import { Logo } from "@/components/shared/logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
-import type { SessionPayload } from "@/lib/auth/jwt";
+import type { SessionPayload } from "@/lib/auth/session-payload";
 import { homePathForRole } from "@/lib/auth/home-path";
 
 /** Public header. A signed-in visitor gets a link to their own space instead of "Sign in". */

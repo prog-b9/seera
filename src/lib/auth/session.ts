@@ -1,18 +1,17 @@
 import "server-only";
-import { cookies } from "next/headers";
-import { env } from "@/lib/env";
+import { headers } from "next/headers";
 import { ForbiddenError, UnauthorizedError } from "@/lib/errors";
-import { AUTH_COOKIE_NAME, SESSION_MAX_AGE_SECONDS } from "@/lib/constants/auth";
-import { type SessionPayload, verifySessionToken } from "./jwt";
+import { getAuth } from "./auth";
+import { type SessionPayload, toSessionPayload } from "./session-payload";
 
-/** Reads and verifies the session cookie. Returns null if absent or invalid. */
+/**
+ * Reads the Better Auth session from the database, so a suspension or role
+ * change applies on the very next request.
+ * Returns null if there is no session or the account is suspended.
+ */
 export async function getSession(): Promise<SessionPayload | null> {
-  const store = await cookies();
-  const token = store.get(AUTH_COOKIE_NAME)?.value;
-  if (!token) {
-    return null;
-  }
-  return verifySessionToken(token);
+  const result = await getAuth().api.getSession({ headers: await headers() });
+  return toSessionPayload(result?.user);
 }
 
 /** Returns the current session, throwing UnauthorizedError if there is none. */
@@ -31,22 +30,4 @@ export async function requireAdmin(): Promise<SessionPayload> {
     throw new ForbiddenError();
   }
   return session;
-}
-
-/** Sets the httpOnly session cookie for a signed JWT. */
-export async function setSessionCookie(token: string): Promise<void> {
-  const store = await cookies();
-  store.set(AUTH_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE_SECONDS,
-  });
-}
-
-/** Clears the session cookie, effectively logging the user out. */
-export async function clearSessionCookie(): Promise<void> {
-  const store = await cookies();
-  store.delete(AUTH_COOKIE_NAME);
 }

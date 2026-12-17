@@ -4,6 +4,7 @@ const BASE_ENV = {
   NEXT_PUBLIC_APP_URL: "http://localhost:3000",
   DATABASE_URL: "postgres://user:pass@localhost:5432/db",
   JWT_SECRET: "test-secret-that-is-at-least-32-characters",
+  BETTER_AUTH_SECRET: "test-better-auth-secret-at-least-32-characters",
   MAIL_FROM: "Seera <no-reply@mail.example.com>",
   MAIL_PROVIDER: "sndr",
   SNDR_API_KEY: "k",

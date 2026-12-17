@@ -2,7 +2,6 @@ import type { AppError } from "@/lib/errors";
 
 const AUTH_ERROR_MESSAGE_KEYS: Record<string, string> = {
   RATE_LIMITED: "auth.errors.rateLimited",
-  OTP_NOT_FOUND: "auth.errors.invalidOrExpired",
   OTP_EXPIRED: "auth.errors.invalidOrExpired",
   OTP_MAX_ATTEMPTS: "auth.errors.maxAttempts",
   OTP_INVALID_CODE: "auth.errors.invalidCode",

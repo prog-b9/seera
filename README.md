@@ -13,7 +13,7 @@
 - react-hook-form + zod
 - @dnd-kit (سحب وإفلات لإعادة ترتيب العناصر والأقسام)
 - Drizzle ORM + PostgreSQL 16
-- المصادقة: بريد + رمز OTP لمرة واحدة + JWT (`jose`) في httpOnly cookie
+- المصادقة: [Better Auth](https://better-auth.com) — بريد + رمز OTP من 6 أرقام، جلسات في قاعدة البيانات عبر httpOnly cookie (`jose` باقٍ لتوكن تصدير PDF فقط)
 - Puppeteer (Chromium) لتوليد PDF على السيرفر — يُرسل مباشرة للمتصفح بلا تخزين
 - Vitest للاختبارات الآلية
 - ESLint (صارم) + Prettier
@@ -21,7 +21,7 @@
 ## التشغيل محليًا
 
 ```bash
-cp .env.example .env.local   # عدّل القيم إن لزم (JWT_SECRET عشوائي 32+ حرفًا في الإنتاج)
+cp .env.example .env.local   # عدّل القيم إن لزم (BETTER_AUTH_SECRET و JWT_SECRET عشوائيان 32+ حرفًا في الإنتاج)
 docker compose up -d postgres mailhog   # PostgreSQL (5433) + Mailhog (بريد OTP)
 npm install
 npm run db:migrate            # تطبيق الهجرات
@@ -106,11 +106,11 @@ src/
 ├── db/{schema,migrations,index.ts,seed.ts}   # المرحلة 1
 ├── server/
 │   ├── services/{auth,resume,resume-items,resume-sections,resume-exports,pdf-export,admin-stats,admin-resumes,admin-users,audit-log}.service.ts   # المراحل 2-6، 8
-│   └── repositories/{users,otp-codes,resumes,resume-sections,resume-items,exports,admin-stats,admin-resumes,admin-users,audit-log}.repository.ts
+│   └── repositories/{users,otp-requests,sessions,resumes,resume-sections,resume-items,exports,admin-stats,admin-resumes,admin-users,audit-log}.repository.ts
 ├── actions/{auth,resume,resume-items,resume-sections,resume-exports,admin-resumes,admin-users}.actions.ts   # Server Actions
 ├── hooks/{use-autosave-form,use-item-form,use-section-items,use-items-for-section,use-admin-query-params}.ts
 ├── lib/
-│   ├── auth/{jwt,otp,session,mailer,error-messages,export-token}.ts   # المراحل 2، 6
+│   ├── auth/{create-auth,auth,session,session-payload,base-url,mailer,admin-emails,error-messages,export-token}.ts   # Better Auth + توكن التصدير
 │   ├── pdf/{generate-resume-pdf,filename}.ts        # المرحلة 6
 │   ├── admin/csv.ts                                 # المرحلة 8
 │   ├── validations/resume/{personal-info,summary,experience,education,skills,certifications,languages,custom-section,export-pdf}.ts
@@ -152,8 +152,10 @@ src/
 ```env
 NODE_ENV=production
 NEXT_PUBLIC_APP_URL=https://seera-xxxxxx.cranl.net   # أو الدومين الخاص، بلا / في النهاية
-DATABASE_URL=postgresql://…@<internal-host>:5432/seera_db
-JWT_SECRET=                                          # openssl rand -base64 32
+DATABASE_URL=postgresql://…@<internal-host>:5432/seera_db   # الاتصال الوحيد على CranL (تشغيل + هجرات)
+BETTER_AUTH_SECRET=                                  # openssl rand -base64 48 — يوقّع كوكيز الجلسة
+BETTER_AUTH_URL=https://seera-xxxxxx.cranl.net       # اختياري — الافتراضي NEXT_PUBLIC_APP_URL
+JWT_SECRET=                                          # openssl rand -base64 48 — يوقّع توكن تصدير PDF فقط
 MAIL_PROVIDER=sndr
 SNDR_API_KEY=sndr_live_…
 MAIL_FROM="سِيرة <no-reply@mail.example.com>"       # نطاق موثَّق في SNDR
@@ -165,6 +167,8 @@ ADMIN_EMAILS=you@example.com                         # اختياري — بري
 
 `src/lib/env.ts` يتحقق من كل متغيّر بـ Zod عند الإقلاع ويُفشل التشغيل فورًا إن نقص أي منها — لا يمكن نشر نسخة بإعدادات ناقصة صامتة.
 
+`DATABASE_URL_POOLED` لا يُضبط على CranL: الحاوية عملية واحدة طويلة العمر، و`DATABASE_URL` يكفي للتشغيل والهجرات معًا.
+
 ### 3. النشر عبر CranL
 
 1. **Applications → Application from Git** → اربط مستودع GitHub الخاص بالمشروع.
@@ -173,6 +177,41 @@ ADMIN_EMAILS=you@example.com                         # اختياري — بري
 4. الصق متغيرات البيئة أعلاه في إعدادات التطبيق.
 5. **Deploy**. أول تشغيل يحتاج تطبيق الهجرات يدويًا مرة واحدة (راجع الخطوة 4 أدناه).
 6. (اختياري) **Templates → Drizzle Gateway** لإدارة قاعدة البيانات بواجهة رسومية بدل CLI.
+
+## النشر على Vercel
+
+`vercel.json` يبني سكربت الهجرات ويشغّله على `DATABASE_URL` ثم يبني التطبيق، فكل نشر يطبّق الهجرات المعلّقة قبل أن يصبح حيًّا. تصدير PDF يعمل عبر `@sparticuz/chromium` (راجع `docs/DECISIONS.md`).
+
+متغيرات البيئة (Production و Preview):
+
+```env
+NEXT_PUBLIC_APP_URL=https://seera.example.com        # الدومين العام، بلا / في النهاية
+DATABASE_URL=postgres://…                            # اتصال مباشر (Direct) من Prisma Postgres — للهجرات وقت البناء
+DATABASE_URL_POOLED=postgres://…                     # اتصال مُجمَّع (Pooled) — للتشغيل (max 3 لكل دالة، بلا prepared statements)
+BETTER_AUTH_SECRET=                                  # openssl rand -base64 48
+BETTER_AUTH_URL=https://seera.example.com            # Production فقط؛ في Preview يُستخدم https://$VERCEL_URL تلقائيًا
+JWT_SECRET=                                          # openssl rand -base64 48 — توكن تصدير PDF
+MAIL_PROVIDER=sndr
+SNDR_API_KEY=sndr_live_…
+MAIL_FROM="سِيرة <no-reply@mail.example.com>"
+ADMIN_EMAILS=you@example.com
+```
+
+`VERCEL_URL` يضبطه Vercel بنفسه — لا تضفه يدويًا. ترتيب `baseURL` في Better Auth: `BETTER_AUTH_URL` ← `https://$VERCEL_URL` ← `NEXT_PUBLIC_APP_URL`.
+
+## المصادقة (Better Auth)
+
+- الدخول: بريد ← رمز من 6 أرقام (صالح 10 دقائق، 5 محاولات خاطئة كحد أقصى، يُخزَّن مُجزّأً). أي بريد يستطيع التسجيل.
+- حد الطلبات: 3 رموز لكل بريد كل 10 دقائق (جدول `otp_requests`).
+- لا يوجد route handler على `/api/auth`: كل التدفقات Server Actions تستدعي `auth.api` مباشرة.
+- `requireAuth()` و`proxy.ts` يقرآن الجلسة من قاعدة البيانات في كل طلب، فتعطيل الحساب أو منح دور الأدمن يسري فورًا. تعطيل مستخدم من لوحة الإدارة يحذف جلساته أيضًا.
+- جدول `users` نفسه هو جدول المستخدم في Better Auth (`name` ← `full_name`)، فبقيت المعرّفات وكل علاقات السير الذاتية كما هي.
+
+### الانتقال من نظام JWT القديم
+
+- الهجرة `0002_better_auth` تضيف أعمدة وجداول فقط، وتعلّم كل المستخدمين الحاليين `email_verified = true` (كلهم دخلوا برمز مرسَل إلى بريدهم). لا يُحذف عمود ولا صف.
+- بعد النشر **يخرج كل المستخدمين مرة واحدة**: كوكي `seera_session` القديمة لم تعد تُقبل. يدخلون بالبريد نفسه فيجدون الحساب نفسه وسيرهم نفسها.
+- جدول `otp_codes` القديم لم يعد مستخدمًا، ويُحذف بهجرة منفصلة في فرع `chore/drop-otp-codes` تُدمج لاحقًا.
 
 ### حساب الأدمن
 
@@ -191,6 +230,8 @@ ADMIN_EMAILS=you@example.com                         # اختياري — بري
 راجع `docs/DECISIONS.md` — باختصار: صورة الإنتاج تثبّت `chromium` و`fonts-noto-core`/`fonts-noto-cjk` عبر `apt-get` مباشرة (بدل الاعتماد على نسخة Chromium التي تنزّلها حزمة `puppeteer` تلقائيًا عند `npm install`)، لأن هذا يقلّل حجم الصورة النهائية، ويضمن توفّر خط "Noto Naskh Arabic" على مستوى النظام الذي يعتمد عليه `local()` في `print.css` (`docs/DECISIONS.md`، قيد استخراج النص العربي في المرحلة 6). مرحلة البناء تضبط `PUPPETEER_SKIP_DOWNLOAD=true` لتفادي تنزيل نسخة Chromium غير المستخدَمة أصلًا.
 
 ## حالة المراحل
+
+- [x] **الانتقال إلى Better Auth** — Email OTP على جدول `users` الحالي بلا فقدان أي مستخدم أو سيرة، جلسات في قاعدة البيانات، اتصال مُجمَّع اختياري (`DATABASE_URL_POOLED`). اختُبر النقل على قاعدة محلية بالنظام القديم + `db:seed`، والتدفقات كاملة في المتصفح.
 
 - [x] **المرحلة 0** — التهيئة: Next.js + TS strict + Tailwind v4 + shadcn + next-intl (ar/en + RTL) + ESLint/Prettier + بنية المجلدات + `docs/DECISIONS.md`. `npm run build` ينجح.
 - [x] **المرحلة 1** — قاعدة البيانات: Drizzle schema كامل (users, otp_codes, resumes, resume_sections, resume_items, exports, audit_log) + هجرة أولى (تُفعّل `citext`) + `seed.ts` + اتصال ناجح بـ PostgreSQL محلي عبر Docker. `npm run lint/typecheck/build` تنجح.
