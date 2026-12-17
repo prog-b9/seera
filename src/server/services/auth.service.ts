@@ -1,68 +1,77 @@
+import "server-only";
+import { isAPIError } from "better-auth/api";
 import type { AppLocale } from "@/i18n/routing";
-import { sendOtpEmail } from "@/lib/auth/mailer";
-import { isConfiguredAdminEmail } from "@/lib/auth/admin-emails";
-import { generateOtpCode, hashOtpCode, verifyOtpHash } from "@/lib/auth/otp";
-import { type SessionRole, signSessionToken } from "@/lib/auth/jwt";
+import { getAuth } from "@/lib/auth/auth";
+import { ACCOUNT_SUSPENDED_CODE } from "@/lib/auth/create-auth";
+import type { SessionRole } from "@/lib/auth/session-payload";
 import {
+  AUTH_LOCALE_HEADER,
   OTP_EXPIRY_MINUTES,
-  OTP_MAX_ATTEMPTS,
   OTP_REQUEST_LIMIT,
   OTP_REQUEST_WINDOW_MINUTES,
 } from "@/lib/constants/auth";
 import { AppError, err, MailDeliveryError, ok, type Result } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import {
-  countRecentOtpRequests,
-  findLatestActiveOtpByEmail,
-  incrementOtpAttempts,
-  insertOtpCode,
-  markOtpConsumed,
-} from "@/server/repositories/otp-codes.repository";
-import { updateUserRole } from "@/server/repositories/admin-users.repository";
+  countOtpRequestsSince,
+  insertOtpRequest,
+} from "@/server/repositories/otp-requests.repository";
 import {
   findUserByEmail,
   findUserByEmailIncludingSuspended,
-  insertUser,
-  updateLastLogin,
 } from "@/server/repositories/users.repository";
 
-function deriveDefaultFullName(email: string): string {
-  const localPart = email.split("@")[0] ?? email;
-  return localPart
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+/** Better Auth's email-OTP error codes, mapped onto the app's existing ones. */
+const SIGN_IN_ERROR_CODES: Record<string, string> = {
+  OTP_EXPIRED: "OTP_EXPIRED",
+  INVALID_OTP: "OTP_INVALID_CODE",
+  TOO_MANY_ATTEMPTS: "OTP_MAX_ATTEMPTS",
+  [ACCOUNT_SUSPENDED_CODE]: "ACCOUNT_SUSPENDED",
+};
+
+function suspendedError(): AppError {
+  return new AppError("Account is suspended", "ACCOUNT_SUSPENDED");
+}
+
+async function isSuspended(email: string): Promise<boolean> {
+  const existing = await findUserByEmailIncludingSuspended(email);
+  return Boolean(existing?.deletedAt);
+}
+
+/** Copies the request headers and tags them with the UI locale for the OTP mail. */
+function withLocale(requestHeaders: Headers, locale: AppLocale): Headers {
+  const tagged = new Headers(requestHeaders);
+  tagged.set(AUTH_LOCALE_HEADER, locale);
+  return tagged;
 }
 
 /**
- * Validates the OTP request rate limit, creates a new OTP code, and emails it.
- * Returns the code's validity window on success.
+ * Enforces the per-email request limit, then has Better Auth issue a fresh
+ * sign-in code and email it. Returns the code's validity window on success.
  */
 export async function requestOtp(
   email: string,
   ip: string | null,
   locale: AppLocale,
+  requestHeaders: Headers,
 ): Promise<Result<{ expiresInMinutes: number }, AppError>> {
-  const existing = await findUserByEmailIncludingSuspended(email);
-  if (existing?.deletedAt) {
-    return err(new AppError("Account is suspended", "ACCOUNT_SUSPENDED"));
+  if (await isSuspended(email)) {
+    return err(suspendedError());
   }
 
   const windowStart = new Date(Date.now() - OTP_REQUEST_WINDOW_MINUTES * 60_000);
-  const recentCount = await countRecentOtpRequests(email, windowStart);
-  if (recentCount >= OTP_REQUEST_LIMIT) {
+  if ((await countOtpRequestsSince(email, windowStart)) >= OTP_REQUEST_LIMIT) {
     return err(new AppError("Too many OTP requests for this email", "RATE_LIMITED"));
   }
+  await insertOtpRequest({ email, ip });
 
-  const code = generateOtpCode();
-  const codeHash = hashOtpCode(code);
-  const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60_000);
-
-  await insertOtpCode({ email, codeHash, expiresAt, ip });
   try {
-    await sendOtpEmail({ to: email, code, locale });
+    await getAuth().api.sendVerificationOTP({
+      body: { email, type: "sign-in" },
+      headers: withLocale(requestHeaders, locale),
+    });
   } catch (error) {
+    // The provider's message only — never the address or the code.
     logger.error("otp-email-failed", {
       error: error instanceof Error ? error.message : String(error),
     });
@@ -72,58 +81,58 @@ export async function requestOtp(
   return ok({ expiresInMinutes: OTP_EXPIRY_MINUTES });
 }
 
+function toSignInError(error: unknown): AppError {
+  const betterAuthCode = isAPIError(error) ? error.body?.code : undefined;
+  const appCode = betterAuthCode ? SIGN_IN_ERROR_CODES[betterAuthCode] : undefined;
+  if (!appCode) {
+    logger.error("otp-sign-in-failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return new AppError("Sign-in failed", "SIGN_IN_FAILED");
+  }
+  return new AppError(`Sign-in refused: ${appCode}`, appCode);
+}
+
 /**
- * Verifies an OTP code, creating the user on first sign-in if needed, and
- * returns a signed session token on success.
+ * Exchanges a sign-in code for a Better Auth session (creating the account on
+ * first sign-in). The session cookie is written by Better Auth's `nextCookies`.
+ * Returns the signed-in user's role.
  */
 export async function verifyOtpAndLogin(
   email: string,
   code: string,
   locale: AppLocale,
-): Promise<Result<{ token: string; role: SessionRole }, AppError>> {
-  const otpRow = await findLatestActiveOtpByEmail(email);
-  if (!otpRow) {
-    return err(new AppError("No active OTP code for this email", "OTP_NOT_FOUND"));
+  requestHeaders: Headers,
+): Promise<Result<{ role: SessionRole }, AppError>> {
+  if (await isSuspended(email)) {
+    return err(suspendedError());
   }
 
-  if (otpRow.expiresAt.getTime() < Date.now()) {
-    return err(new AppError("OTP code has expired", "OTP_EXPIRED"));
-  }
-
-  if (otpRow.attempts >= OTP_MAX_ATTEMPTS) {
-    return err(new AppError("Maximum OTP attempts exceeded", "OTP_MAX_ATTEMPTS"));
-  }
-
-  if (!verifyOtpHash(code, otpRow.codeHash)) {
-    await incrementOtpAttempts(otpRow.id);
-    return err(new AppError("Incorrect OTP code", "OTP_INVALID_CODE"));
-  }
-
-  await markOtpConsumed(otpRow.id);
-
-  const existing = await findUserByEmailIncludingSuspended(email);
-  if (existing?.deletedAt) {
-    return err(new AppError("Account is suspended", "ACCOUNT_SUSPENDED"));
-  }
-
-  const shouldBeAdmin = isConfiguredAdminEmail(email);
-  let user = await findUserByEmail(email);
-  if (!user) {
-    user = await insertUser({
-      email,
-      fullName: deriveDefaultFullName(email),
-      role: shouldBeAdmin ? "admin" : "user",
-      locale,
+  try {
+    await getAuth().api.signInEmailOTP({
+      body: { email, otp: code, locale },
+      headers: requestHeaders,
     });
-  } else if (shouldBeAdmin && user.role !== "admin") {
-    // Keeps ADMIN_EMAILS authoritative for accounts that existed beforehand.
-    await updateUserRole(user.id, "admin");
-    user = { ...user, role: "admin" };
-    logger.info("admin-role-granted", { userId: user.id });
+  } catch (error) {
+    return err(toSignInError(error));
   }
 
-  await updateLastLogin(user.id);
+  // Read back after sign-in: the session hook may have just granted admin.
+  const user = await findUserByEmail(email);
+  if (!user) {
+    return err(suspendedError());
+  }
+  return ok({ role: user.role });
+}
 
-  const token = await signSessionToken({ sub: user.id, email: user.email, role: user.role });
-  return ok({ token, role: user.role });
+/** Ends the current Better Auth session, if there is one. */
+export async function logout(requestHeaders: Headers): Promise<void> {
+  try {
+    await getAuth().api.signOut({ headers: requestHeaders });
+  } catch (error) {
+    // Already signed out, or the session row is gone — either way, done.
+    logger.info("sign-out-without-session", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }

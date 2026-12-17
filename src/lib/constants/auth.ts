@@ -22,3 +22,10 @@ export const SIGNED_PDF_URL_TTL_SECONDS = 15 * 60;
 /** PDF export rate limit — Puppeteer runs are expensive, per CLAUDE.md §1.6. */
 export const PDF_EXPORT_RATE_LIMIT = 5;
 export const PDF_EXPORT_RATE_WINDOW_MINUTES = 10;
+
+/** Better Auth cookie prefix: cookies are named `seera.session_token` etc. */
+export const AUTH_COOKIE_PREFIX = "seera";
+/** Slide a session's expiry forward at most once a day of activity. */
+export const SESSION_UPDATE_AGE_SECONDS = 60 * 60 * 24;
+/** Internal header carrying the UI locale into Better Auth's OTP mail callback. */
+export const AUTH_LOCALE_HEADER = "x-seera-locale";

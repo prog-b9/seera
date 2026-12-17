@@ -2,7 +2,6 @@
 
 import { headers } from "next/headers";
 import type { AppLocale } from "@/i18n/routing";
-import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session";
 import { resolveAuthErrorMessageKey } from "@/lib/auth/error-messages";
 import { logger } from "@/lib/logger";
 import { requestOtpSchema, verifyOtpSchema } from "@/lib/validations/auth";
@@ -33,7 +32,7 @@ export async function requestOtpAction(
   const headerList = await headers();
   const ip = firstClientIp(headerList.get("x-forwarded-for"));
 
-  const result = await authService.requestOtp(parsed.data.email, ip, locale);
+  const result = await authService.requestOtp(parsed.data.email, ip, locale, headerList);
   if (!result.ok) {
     logger.warn("otp-request-failed", { email: parsed.data.email, code: result.error.code });
     return { success: false, messageKey: resolveAuthErrorMessageKey(result.error) };
@@ -43,7 +42,7 @@ export async function requestOtpAction(
 }
 
 /**
- * Validates the OTP code, logs the user in on success, and sets the session cookie.
+ * Validates the OTP code and signs the user in; Better Auth sets the session cookie.
  */
 export async function verifyOtpAction(
   input: unknown,
@@ -54,17 +53,21 @@ export async function verifyOtpAction(
     return { success: false, messageKey: "validation.required" };
   }
 
-  const result = await authService.verifyOtpAndLogin(parsed.data.email, parsed.data.code, locale);
+  const result = await authService.verifyOtpAndLogin(
+    parsed.data.email,
+    parsed.data.code,
+    locale,
+    await headers(),
+  );
   if (!result.ok) {
     logger.warn("otp-verify-failed", { email: parsed.data.email, code: result.error.code });
     return { success: false, messageKey: resolveAuthErrorMessageKey(result.error) };
   }
 
-  await setSessionCookie(result.value.token);
   return { success: true, role: result.value.role };
 }
 
-/** Clears the session cookie, logging the current user out. */
+/** Ends the current session, logging the user out. */
 export async function logoutAction(): Promise<void> {
-  await clearSessionCookie();
+  await authService.logout(await headers());
 }
