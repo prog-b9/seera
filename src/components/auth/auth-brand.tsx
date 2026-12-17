@@ -5,7 +5,7 @@ import { Link } from "@/i18n/navigation";
 export function AuthBrand() {
   return (
     <Link href="/" aria-label="سِيرة" className="rounded-md transition-opacity hover:opacity-80">
-      <Logo className="h-10" />
+      <Logo size="lg" />
     </Link>
   );
 }

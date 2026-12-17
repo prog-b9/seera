@@ -46,16 +46,31 @@ export function LogoMark({ className }: { className?: string }) {
 }
 
 /**
- * The full lockup (mark + «سِيرة» + SEERAH). The artwork carries both scripts,
- * so it is locale-independent. Falls back to the mark alone when
- * `showWordmark` is false.
+ * Heights per placement. The compact lockup is cropped to the artwork, so
+ * these are the real glyph heights: headers stay inside a 56px bar, and the
+ * sign-in pages get a larger, centred brand.
+ */
+const LOGO_SIZE_CLASSES = {
+  md: "h-7 sm:h-8",
+  lg: "h-12 sm:h-14",
+} as const;
+
+export type LogoSize = keyof typeof LOGO_SIZE_CLASSES;
+
+/**
+ * The lockup (mark + «سِيرة»), locale-independent since the artwork carries
+ * it. Uses the compact crop: the full brand file adds wide clear space and a
+ * small "SEERA" line that blurs below ~80px tall. Falls back to the mark
+ * alone when `showWordmark` is false.
  */
 export function Logo({
   className,
   showWordmark = true,
+  size = "md",
 }: {
   className?: string;
   showWordmark?: boolean;
+  size?: LogoSize;
 }) {
   if (!showWordmark) {
     return <LogoMark className={className} />;
@@ -63,9 +78,9 @@ export function Logo({
 
   return (
     <ThemedBrandImage
-      blueSrc="/brand/seera-logo.svg"
-      whiteSrc="/brand/seera-logo-white.svg"
-      className={cn("h-8 w-auto", className)}
+      blueSrc="/brand/seera-logo-compact.svg"
+      whiteSrc="/brand/seera-logo-compact-white.svg"
+      className={cn(LOGO_SIZE_CLASSES[size], "w-auto", className)}
     />
   );
 }
