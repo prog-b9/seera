@@ -210,3 +210,4 @@
 - **`BETTER_AUTH_SECRET` منفصل عن `JWT_SECRET`**: الأول للجلسات، والثاني باقٍ لتوكن تصدير PDF وحده (بلا تغيير)، فلا يكشف تسريب أحدهما الآخر.
 - **`DATABASE_URL_POOLED` اختياري**: على Vercel كل دالة serverless تفتح مجمّعها الخاص، فالتشغيل يمر بالاتصال المُجمَّع (`max: 3`، `prepare: false` لأن الـ pooler لا يحفظ prepared statements) والهجرات بالاتصال المباشر. على CranL (حاوية واحدة) يكفي `DATABASE_URL`.
 - **حذف جدول `otp_codes` في هجرة وفرع منفصلين** (`chore/drop-otp-codes`): Vercel وCranL يطبّقان الهجرات تلقائيًا عند النشر، فالفصل يسمح بتأجيل الحذف حتى يثبت النظام الجديد في الإنتاج.
+- **`outputFileTracingIncludes` لملفات `@sparticuz/chromium/bin`**: الحزمة تفتح ملفات Chromium المضغوطة بمسار محسوب وقت التشغيل فلا يلتقطها تتبّع الملفات في Next.js، وكانت دالة `/api/export/pdf` تُنشر على Vercel بلا متصفح فيفشل كل تحميل PDF.
